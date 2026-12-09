@@ -512,7 +512,9 @@ async function adBanner() {
   </div>`;
 }
 async function viewHome() {
-  const [all, tags, top, ad] = await Promise.all([api("/api/search"), api("/api/tags"), api("/api/reviews/top"), adBanner()]);
+  const prefs = myPrefs();
+  const [all, tags, top, ad, taste] = await Promise.all([api("/api/search"), api("/api/tags"), api("/api/reviews/top"), adBanner(),
+    prefs ? api("/api/quiz", { method: "POST", body: { ...prefs, save: false } }).catch(() => null) : null]);
   const leaving = all.filter((t) => t.availability.some((a) => a.days_left !== null && a.days_left <= 14));
   let rec = "";
   if (state.me) {
@@ -547,10 +549,13 @@ async function viewHome() {
           <button class="btn primary">搜尋</button>
         </form>
         <div class="hero-plats pop p3">${state.platforms.map((p) => `<span>${esc(p.name)}</span>`).join("")}</div>
+        <a class="quiz-cta pop p3" href="#/quiz">🎯 不知道訂哪個平台？<b>做 30 秒測驗</b> →</a>
       </div>
       <div class="hero-stack">${stickers}</div>
     </section>
     ${ad}
+    ${taste ? `<section class="section"><div class="section-head"><h2>依你的喜好推薦</h2><span class="muted small">最適合你：${esc(taste.best.name)}</span>
+      <a class="small link" href="#/quiz?again=1">重新測驗</a></div>${grid(taste.titles.slice(0, 6))}</section>` : ""}
     ${rec}
     <section class="section"><div class="section-head"><h2>用心情找片</h2><span class="muted small">社群共創的情境標籤</span></div>
       <div class="tagcloud">${tags.map((g) => `<span class="tag" data-tag="${esc(g.tag)}">#${esc(g.tag)}</span>`).join("")}</div></section>
@@ -561,6 +566,7 @@ async function viewHome() {
         : `<div class="empty">還沒有短評，點開任何一部作品，成為第一個寫短評的人！</div>`}</section>
     ${leaving.length ? `<section class="section"><div class="section-head"><h2>即將下架 ⏳</h2><span class="muted small">再不看就沒了</span></div>${grid(leaving)}</section>` : ""}`;
   attachSuggest($("#hero-search .input"));
+  setTimeout(maybeInviteQuiz, 900);
   $("#hero-search").onsubmit = (e) => {
     e.preventDefault();
     location.hash = "#/search?q=" + encodeURIComponent(e.target.q.value);
@@ -1319,6 +1325,140 @@ async function viewSave() {
     </div>`;
 }
 
+/* ---------------- 串流平台推薦測驗 ---------------- */
+function quizStore(v) {   // 沒登入的人把答案存在瀏覽器（只有自己看得到）
+  try {
+    if (v === undefined) return JSON.parse(localStorage.getItem("quizPrefs") || "null");
+    localStorage.setItem("quizPrefs", JSON.stringify(v));
+  } catch { return null; }
+}
+function myPrefs() { return state.me?.prefs || quizStore(); }
+
+async function viewQuiz(params) {
+  const opt = await api("/api/quiz/options");
+  const prev = params.get("again") ? myPrefs() : null;
+  const sel = { categories: new Set(prev?.categories || []), regions: new Set(prev?.regions || []), kind: prev?.kind || "any" };
+  view.innerHTML = `
+    <div class="quiz">
+      <span class="tag">30 秒小測驗</span>
+      <h1 style="margin:10px 0 6px">哪個串流平台最適合你？</h1>
+      <p class="muted">選出你喜歡的類型，我們幫你找出最對味的平台，再推薦幾部你可能會喜歡的作品。不用登入也能做。</p>
+      <form id="quiz-form">
+        <section class="panel quiz-step">
+          <h2><span class="step-no">1</span>你喜歡看哪些類型？<span class="muted small">（可複選）</span></h2>
+          <div class="quiz-grid">
+            ${opt.categories.map((c) => `<button type="button" class="quiz-opt ${sel.categories.has(c.key) ? "on" : ""}" data-cat="${c.key}" aria-pressed="${sel.categories.has(c.key)}">
+              <span class="quiz-emoji">${c.emoji}</span>${esc(c.label)}</button>`).join("")}
+          </div>
+        </section>
+        <section class="panel quiz-step">
+          <h2><span class="step-no">2</span>常看哪裡的作品？<span class="muted small">（可複選，也可以跳過）</span></h2>
+          <div class="row">${opt.regions.map((r) => `<button type="button" class="chip ${sel.regions.has(r.key) ? "on" : ""}" data-region="${r.key}">${esc(r.label)}</button>`).join("")}</div>
+        </section>
+        <section class="panel quiz-step">
+          <h2><span class="step-no">3</span>比較常看電影還是影集？</h2>
+          <div class="row">${opt.kinds.map((k) => `<button type="button" class="chip ${sel.kind === k.key ? "on" : ""}" data-kind="${k.key}">${esc(k.label)}</button>`).join("")}</div>
+        </section>
+        <p id="quiz-err" class="small err"></p>
+        <button class="btn primary quiz-submit">看我的推薦結果 →</button>
+      </form>
+    </div>`;
+  const toggle = (set, key, btn) => {
+    set.has(key) ? set.delete(key) : set.add(key);
+    btn.classList.toggle("on", set.has(key));
+    btn.setAttribute("aria-pressed", set.has(key));
+  };
+  $$("[data-cat]").forEach((b) => (b.onclick = () => toggle(sel.categories, b.dataset.cat, b)));
+  $$("[data-region]").forEach((b) => (b.onclick = () => toggle(sel.regions, b.dataset.region, b)));
+  $$("[data-kind]").forEach((b) => (b.onclick = () => {
+    sel.kind = b.dataset.kind;
+    $$("[data-kind]").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  $("#quiz-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!sel.categories.size) return ($("#quiz-err").textContent = "請至少選一個喜歡的類型");
+    const answers = { categories: [...sel.categories], regions: [...sel.regions], kind: sel.kind };
+    try {
+      const r = await api("/api/quiz", { method: "POST", body: answers });
+      quizStore(answers);
+      if (state.me) await loadMe();
+      showQuizResult(r, answers);
+    } catch (err) { $("#quiz-err").textContent = err.message; }
+  };
+}
+
+function showQuizResult(r, answers) {
+  const b = r.best;
+  view.innerHTML = `
+    <div class="quiz">
+      <a href="#/quiz?again=1" class="muted small">← 重新選擇</a>
+      <p class="muted small" style="margin:12px 0 4px">你選了：${r.answers.categories.map(esc).join("、")}${r.answers.regions.length ? `｜${r.answers.regions.map(esc).join("、")}` : ""}｜${esc(r.answers.kind)}</p>
+      <section class="quiz-best panel" style="--pc:${b.color}">
+        <div class="muted small">最適合你的串流平台</div>
+        <div class="row" style="align-items:flex-end;gap:14px">
+          <h1 style="margin:4px 0 0">${esc(b.name)}</h1>
+          <span class="match">契合度 ${b.score}%</span>
+        </div>
+        <p style="margin:6px 0 10px">${esc(b.note)}・每月 ${money(b.price)}</p>
+        <ul class="why">${b.why.map((w) => `<li>✓ ${esc(w)}</li>`).join("")}</ul>
+        <div class="row" style="margin-top:14px">
+          <a class="btn primary" href="/go/platform/${b.code}" target="_blank" rel="noopener">前往訂閱 ${esc(b.name)} ↗</a>
+          ${state.me ? `<a class="btn" href="#/me">設定我訂閱的平台</a>` : `<button class="btn" id="quiz-signup">註冊，保存我的推薦</button>`}
+        </div>
+      </section>
+
+      <div class="two-col even" style="margin-top:24px">
+        <section class="panel">
+          <h2>各平台契合度</h2>
+          ${r.ranking.map((p, i) => `
+            <div class="rank-row">
+              <span class="rank-no">${i + 1}</span>
+              <div style="flex:1;min-width:0">
+                <div class="row" style="gap:6px"><b>${esc(p.name)}</b><span class="muted small">${money(p.price)}/月</span><span class="spacer"></span><b>${p.score}%</b></div>
+                <div class="bar"><i style="width:${p.score}%;background:${p.color}"></i></div>
+              </div>
+            </div>`).join("")}
+          <p class="small muted" style="margin-top:12px">契合度依各平台的片庫特色（本站整理，僅供參考）和本站片單中實際上架的作品估算。</p>
+        </section>
+        <section class="panel">
+          <h2>為什麼不是其他平台？</h2>
+          ${r.ranking.slice(1, 3).map((p) => `<p class="small"><b>${esc(p.name)}</b>（${p.score}%）：${esc(p.note)}${p.strong.length ? `，也擅長${p.strong.map(esc).join("、")}` : ""}。</p>`).join("")}
+          <p class="small muted">想同時看好幾個平台？到「<a class="link" href="#/save">省錢</a>」算算最便宜的訂閱組合。</p>
+        </section>
+      </div>
+
+      <section class="section" style="margin-top:28px">
+        <div class="section-head"><h2>你可能會喜歡</h2><span class="muted small">依你選的類型推薦</span></div>
+        ${grid(r.titles, "片庫裡暫時沒有符合的作品，換幾個類型試試看")}
+        ${state.me && r.titles.length ? `<button class="btn" id="quiz-want" style="margin-top:16px">＋ 全部加到「準備開追」</button>` : ""}
+      </section>
+    </div>`;
+  window.scrollTo(0, 0);
+  if ($("#quiz-signup")) $("#quiz-signup").onclick = () => openAuth("register");
+  if ($("#quiz-want")) $("#quiz-want").onclick = async (e) => {
+    e.target.disabled = true;
+    for (const t of r.titles) if (!t.my_status) await api(`/api/titles/${t.id}/status`, { method: "POST", body: { status: "want" } });
+    toast(`已加入 ${r.titles.filter((t) => !t.my_status).length} 部到「準備開追」`);
+    e.target.textContent = "✓ 已加入";
+  };
+}
+
+/* 第一次來的訪客：邀請做測驗（只問一次，可以略過） */
+function maybeInviteQuiz() {
+  if (!["", "#", "#/"].includes(location.hash) || !$("#modal").hidden) return;   // 只在首頁、而且沒有其他視窗時才邀請
+  let seen = false;
+  try { seen = !!localStorage.getItem("quizInvited"); localStorage.setItem("quizInvited", "1"); } catch { seen = true; }
+  if (seen || myPrefs()) return;
+  openModal(`<div style="text-align:center">
+    <div style="font-size:3rem">🍿</div>
+    <h2>不知道該訂哪個平台？</h2>
+    <p class="muted">花 30 秒選出你喜歡的類型，我們幫你找出最適合的串流平台，順便推薦幾部好片。</p>
+    <div class="row" style="justify-content:center">
+      <a class="btn primary" href="#/quiz">開始測驗</a>
+      <button class="btn ghost" data-close>之後再說</button>
+    </div></div>`, true);
+}
+
 function loginWall(msg) {
   view.innerHTML = `<div class="empty"><div style="font-size:3rem">🍿</div><p>${esc(msg)}</p><button class="btn primary" id="lw">登入／註冊</button></div>`;
   $("#lw").onclick = () => openAuth();
@@ -1342,6 +1482,7 @@ async function route() {
     else if (name === "admin") await viewAdmin();
     else if (name === "reset") await viewReset(params);
     else if (name === "save") await viewSave();
+    else if (name === "quiz") await viewQuiz(params);
     else if (name === "u" && seg[1]) await viewProfile(decodeURIComponent(seg[1]));
     else if (name === "shared" && seg[1]) await viewShared(seg[1]);
     else if (name === "orders" && seg[1]) await viewOrder(decodeURIComponent(seg[1]));

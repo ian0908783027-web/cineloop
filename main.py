@@ -17,8 +17,11 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+import json
+
 import db
 import mailer
+import seed_data as S
 import tmdb
 from payments import PLANS, gateway
 from security import hash_password, new_token, verify_password
@@ -206,7 +209,7 @@ def me(request: Request):
     return {"user": {**public_user(u), "plan": u["plan"], "pro_until": u["pro_until"], "platforms": plats,
                      "email": u["email"], "badges": badges(u["id"]), "referral_code": u["referral_code"],
                      "referrals": one("SELECT COUNT(*) n FROM users WHERE referred_by=?", u["id"])["n"],
-                     "referral_days": REFERRAL_DAYS}}
+                     "referral_days": REFERRAL_DAYS, "prefs": json.loads(u["prefs"]) if u["prefs"] else None}}
 
 
 # ---------------------------------------------------------------- 忘記密碼／修改密碼
@@ -849,6 +852,109 @@ def savings(u=Depends(require_user)):
     ids = [r["title_id"] for r in rows("SELECT title_id FROM watch WHERE user_id=? AND status IN ('want','watching')", u["id"])]
     owned = {r["platform"] for r in rows("SELECT platform FROM user_platforms WHERE user_id=?", u["id"])}
     return plan_savings(ids, owned)
+
+
+# ---------------------------------------------------------------- 串流平台推薦測驗
+CATS = {k: {"key": k, "label": label, "emoji": emoji, "genres": genres} for k, label, emoji, genres in S.QUIZ_CATEGORIES}
+REGIONS = dict(S.QUIZ_REGIONS)
+KINDS = {"any": "都看", "movie": "電影", "series": "影集"}
+
+
+@app.get("/api/quiz/options")
+def quiz_options():
+    return {"categories": [{k: v for k, v in c.items() if k != "genres"} for c in CATS.values()],
+            "regions": [{"key": k, "label": v} for k, v in REGIONS.items()],
+            "kinds": [{"key": k, "label": v} for k, v in KINDS.items()]}
+
+
+class QuizIn(BaseModel):
+    categories: list[str] = Field(min_length=1, max_length=11)
+    regions: list[str] = Field(default=[], max_length=4)
+    kind: str = "any"
+    save: bool = True
+
+
+def score_platforms(cats: list[str], regions: list[str], kind: str) -> tuple[list[dict], list[dict]]:
+    """契合度（0~100）＝（類型契合 60% ＋ 地區契合 25% ＋ 電影／影集偏好 15%）× 0.88，
+    再依本站片庫實際上架、符合口味的作品加分（每部 +4，最多 +12）。"""
+    wanted = {g for c in cats for g in CATS[c]["genres"]}
+    titles = rows("SELECT * FROM titles")
+    for t in titles:
+        t["match"] = len(wanted & set((t["genres"] or "").split(",")))
+    subs = defaultdict(set)
+    for a in rows("SELECT title_id, platform FROM availability WHERE access='sub'"):
+        subs[a["platform"]].add(a["title_id"])
+    plats = {p["code"]: p for p in rows("SELECT * FROM platforms WHERE code != 'cinema'")}
+    result = []
+    for code, prof in S.PLATFORM_PROFILES.items():
+        if code not in plats:
+            continue
+        g = sum(prof["genres"].get(c, 0) for c in cats) / (3 * len(cats))
+        r = sum(prof["regions"].get(x, 0) for x in regions) / (3 * len(regions)) if regions else g
+        k = (prof["kinds"]["movie"] + prof["kinds"]["series"]) / 6 if kind == "any" else prof["kinds"].get(kind, 0) / 3
+        library = [t for t in titles if t["id"] in subs[code] and t["match"]]
+        score = round(min(100, (g * 60 + r * 25 + k * 15) * 0.88 + min(12, 4 * len(library))))
+        strong = [CATS[c]["label"] for c in cats if prof["genres"].get(c, 0) >= 3]
+        result.append({"code": code, "name": plats[code]["name"], "price": plats[code]["price"],
+                       "color": plats[code]["color"], "score": score, "note": prof["note"],
+                       "strong": strong,
+                       "strong_regions": [REGIONS[x] for x in regions if prof["regions"].get(x, 0) >= 3],
+                       "library": [{"id": t["id"], "title": t["title"]} for t in library]})
+    # 分數相同時，月費便宜的優先
+    result.sort(key=lambda p: (-p["score"], p["price"]))
+    return result, titles
+
+
+@app.post("/api/quiz")
+def quiz(body: QuizIn, request: Request):
+    """串流平台推薦測驗：不用登入也能做；登入的話會記住答案，首頁會依喜好推薦。"""
+    cats = [c for c in dict.fromkeys(body.categories) if c in CATS]
+    regions = [r for r in dict.fromkeys(body.regions) if r in REGIONS]
+    kind = body.kind if body.kind in KINDS else "any"
+    if not cats:
+        raise HTTPException(400, "請至少選一個喜歡的類型")
+    ranking, titles = score_platforms(cats, regions, kind)
+    best = ranking[0]
+    kind_name = {"movie": "電影", "series": "影集"}
+    picks = [t for t in titles if t["match"]
+             and (kind == "any" or (kind == "movie") == (t["kind"] == "電影"))] or [t for t in titles if t["match"]]
+    best_ids = {x["id"] for x in best["library"]}
+    picks.sort(key=lambda t: (t["id"] not in best_ids, -t["match"], t["released"] or ""), reverse=False)
+    u = current_user(request)
+    if u and body.save:
+        conn.execute("UPDATE users SET prefs=? WHERE id=?",
+                     (json.dumps({"categories": cats, "regions": regions, "kind": kind}, ensure_ascii=False), u["id"]))
+        conn.commit()
+    why = []
+    if best["strong"]:
+        why.append(f"你喜歡的「{'、'.join(best['strong'])}」是它的強項")
+    if best["strong_regions"]:
+        why.append(f"{'、'.join(best['strong_regions'])}作品很多")
+    if kind in kind_name and S.PLATFORM_PROFILES[best["code"]]["kinds"].get(kind, 0) >= 3:
+        why.append(f"{kind_name[kind]}片庫豐富")
+    if best["library"]:
+        why.append(f"本站片單裡有 {len(best['library'])} 部符合你口味的作品")
+    return {
+        "answers": {"categories": [CATS[c]["label"] for c in cats], "regions": [REGIONS[r] for r in regions],
+                    "kind": KINDS[kind]},
+        "best": {**best, "why": why or [best["note"]]},
+        "ranking": ranking,
+        "titles": enrich(picks[:8], u),
+        "saved": bool(u and body.save),
+    }
+
+
+@app.get("/go/platform/{code}")
+def go_platform(code: str, request: Request):
+    """從測驗結果前往訂閱平台（CPA 導流），點擊會記錄在後台；title_id 記為 0 代表「平台推薦」。"""
+    p = one("SELECT url FROM platforms WHERE code=? AND code != 'cinema'", code)
+    if not p:
+        raise HTTPException(404)
+    u = current_user(request)
+    conn.execute("INSERT INTO clicks (user_id, title_id, platform, created_at) VALUES (?,?,?,?)",
+                 (u["id"] if u else None, 0, code, db.now()))
+    conn.commit()
+    return RedirectResponse(p["url"], status_code=302)
 
 
 class ListItemIn(BaseModel):

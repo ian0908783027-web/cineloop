@@ -172,3 +172,70 @@ COUPONS = [
     ("WELCOME50", "新會員首次訂閱 5 折", "percent", 50, None, 1),
     ("STUDENT30", "學生方案折抵 NT$30", "amount", 30, 100, 0),
 ]
+
+# ---------------- 串流平台推薦測驗 ----------------
+# 測驗選項：使用者看得懂的大類別 → 對應到片庫的 genres
+QUIZ_CATEGORIES = [
+    # key, 顯示名稱, emoji, 對應的片庫類型
+    ("action", "動作冒險", "💥", ["動作", "冒險", "警匪"]),
+    ("scifi", "科幻奇幻", "🚀", ["科幻", "奇幻", "賽博龐克", "怪獸"]),
+    ("crime", "犯罪懸疑", "🔍", ["犯罪", "懸疑", "推理", "警匪", "驚悚"]),
+    ("horror", "恐怖驚悚", "👻", ["恐怖", "驚悚"]),
+    ("romance", "愛情浪漫", "💕", ["愛情"]),
+    ("comedy", "喜劇搞笑", "😂", ["喜劇"]),
+    ("drama", "劇情人生", "🎭", ["劇情", "傳記"]),
+    ("anime", "動畫", "🧸", ["動畫"]),
+    ("family", "家庭溫馨", "🏠", ["家庭"]),
+    ("docu", "紀錄片", "🌏", ["紀錄片", "攝影", "運動", "傳記"]),
+    ("reality", "實境綜藝", "🎤", ["實境", "益智"]),
+]
+QUIZ_REGIONS = [("west", "歐美"), ("korea", "韓國"), ("japan", "日本"), ("taiwan", "台灣／華語")]
+
+# 各平台的內容特色（0~3 分）：本站依各平台在台灣的主要片庫方向整理，非官方資料，僅供推薦參考，可依實際情況調整
+PLATFORM_PROFILES = {
+    "netflix": {
+        "genres": {"crime": 3, "reality": 3, "docu": 3, "anime": 2, "comedy": 2, "romance": 2, "drama": 2,
+                   "scifi": 2, "horror": 2, "action": 2, "family": 1},
+        "regions": {"korea": 3, "west": 3, "japan": 2, "taiwan": 2},
+        "kinds": {"series": 3, "movie": 2},
+        "note": "原創影集、韓劇和實境節目最多，類型最齊全",
+    },
+    "disney": {
+        "genres": {"scifi": 3, "action": 3, "anime": 3, "family": 3, "comedy": 2, "docu": 2, "drama": 1,
+                   "crime": 1, "romance": 1},
+        "regions": {"west": 3, "korea": 2, "japan": 1},
+        "kinds": {"movie": 3, "series": 2},
+        "note": "漫威、星際大戰、皮克斯動畫和國家地理紀錄片",
+    },
+    "hbogo": {
+        "genres": {"drama": 3, "crime": 3, "scifi": 3, "horror": 2, "comedy": 2, "docu": 2, "action": 2},
+        "regions": {"west": 3, "japan": 1},
+        "kinds": {"series": 3, "movie": 2},
+        "note": "HBO 招牌美劇，劇情與奇幻史詩見長",
+    },
+    "friday": {
+        "genres": {"romance": 3, "drama": 3, "comedy": 2, "family": 2, "reality": 2, "crime": 1, "action": 1},
+        "regions": {"taiwan": 3, "korea": 3, "japan": 2, "west": 1},
+        "kinds": {"series": 3, "movie": 2},
+        "note": "台劇、陸劇、韓劇和日劇等亞洲戲劇豐富",
+    },
+    "kktv": {
+        "genres": {"anime": 3, "romance": 3, "drama": 2, "comedy": 2, "crime": 2, "scifi": 1},
+        "regions": {"japan": 3, "korea": 3, "taiwan": 1},
+        "kinds": {"series": 3, "movie": 1},
+        "note": "日劇、韓劇和日本動畫的專門平台，價格最親民",
+    },
+    "prime": {
+        "genres": {"action": 3, "scifi": 3, "crime": 2, "comedy": 2, "drama": 2, "horror": 2, "anime": 1},
+        "regions": {"west": 3, "japan": 2},
+        "kinds": {"series": 3, "movie": 3},
+        "note": "動作、科幻原創影集（如《魔戒》《黑袍糾察隊》）",
+    },
+    "catchplay": {
+        "genres": {"drama": 3, "action": 2, "horror": 2, "crime": 2, "comedy": 2, "romance": 2, "family": 2,
+                   "anime": 1},
+        "regions": {"west": 3, "taiwan": 2, "korea": 1},
+        "kinds": {"movie": 3, "series": 1},
+        "note": "院線電影下檔後上架快，電影迷首選",
+    },
+}

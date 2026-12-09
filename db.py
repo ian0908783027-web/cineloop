@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT,                      -- 選填，忘記密碼時寄送重設連結用
     referral_code TEXT,              -- 推薦好友用的邀請碼
     referred_by INTEGER,             -- 被誰邀請註冊
+    prefs TEXT,                      -- 平台推薦測驗的答案（JSON）
     plan TEXT NOT NULL DEFAULT 'free',
     pro_until TEXT,
     created_at TEXT NOT NULL
@@ -208,7 +209,7 @@ def connect() -> sqlite3.Connection:
 
 # 舊版資料庫缺少的欄位：啟動時自動補上（新資料庫由 SCHEMA 直接建立）
 MIGRATIONS = {
-    "users": [("email", "TEXT"), ("referral_code", "TEXT"), ("referred_by", "INTEGER")],
+    "users": [("email", "TEXT"), ("referral_code", "TEXT"), ("referred_by", "INTEGER"), ("prefs", "TEXT")],
     "orders": [("original_amount", "INTEGER"), ("discount", "INTEGER NOT NULL DEFAULT 0"), ("coupon", "TEXT"),
                ("invoice_no", "TEXT"), ("refund_status", "TEXT"), ("refund_reason", "TEXT"), ("refund_at", "TEXT")],
     "lists": [("share_token", "TEXT"), ("watch_date", "TEXT")],

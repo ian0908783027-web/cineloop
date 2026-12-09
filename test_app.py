@@ -341,3 +341,44 @@ def test_pwa_files():
     assert c.get("/manifest.webmanifest").json()["short_name"] == "影聚"
     assert c.get("/sw.js").status_code == 200
     assert c.get("/static/icon.svg").status_code == 200
+
+
+# ---------------- 串流平台推薦測驗 ----------------
+def test_quiz_without_login():
+    c = client()
+    opts = c.get("/api/quiz/options").json()
+    assert len(opts["categories"]) == 11 and opts["kinds"][0]["key"] == "any"
+    assert c.post("/api/quiz", json={"categories": []}).status_code == 422
+    assert c.post("/api/quiz", json={"categories": ["nope"]}).status_code == 400
+    r = c.post("/api/quiz", json={"categories": ["anime", "romance"], "regions": ["japan"], "kind": "series"}).json()
+    assert r["best"]["code"] == "kktv" and r["best"]["why"] and not r["saved"]
+    scores = [p["score"] for p in r["ranking"]]
+    assert scores == sorted(scores, reverse=True) and all(0 <= s <= 100 for s in scores)
+    assert len(r["ranking"]) == 7 and all(p["code"] != "cinema" for p in r["ranking"])
+    assert r["titles"] and all(set(t["genres"].split(",")) & {"動畫", "愛情"} for t in r["titles"])
+
+
+def test_quiz_picks_match_preferences():
+    c = client()
+    best = lambda **b: c.post("/api/quiz", json=b).json()["best"]["code"]   # noqa: E731
+    assert best(categories=["family", "anime"], regions=["west"], kind="movie") == "disney"
+    assert best(categories=["crime", "reality"], regions=["korea"], kind="series") == "netflix"
+    assert best(categories=["drama", "romance"], regions=["taiwan"], kind="series") == "friday"
+
+
+def test_quiz_saves_prefs_when_logged_in():
+    c = _new_user("quizzer")
+    r = c.post("/api/quiz", json={"categories": ["scifi"], "regions": ["west"], "kind": "any"}).json()
+    assert r["saved"]
+    assert c.get("/api/me").json()["user"]["prefs"] == {"categories": ["scifi"], "regions": ["west"], "kind": "any"}
+    c.post("/api/quiz", json={"categories": ["comedy"], "save": False})
+    assert c.get("/api/me").json()["user"]["prefs"]["categories"] == ["scifi"]
+
+
+def test_go_platform_records_click():
+    c = client()
+    before = main.one("SELECT COUNT(*) n FROM clicks WHERE title_id=0 AND platform='kktv'")["n"]
+    r = c.get("/go/platform/kktv", follow_redirects=False)
+    assert r.status_code == 302 and "kktv" in r.headers["location"]
+    assert main.one("SELECT COUNT(*) n FROM clicks WHERE title_id=0 AND platform='kktv'")["n"] == before + 1
+    assert c.get("/go/platform/cinema", follow_redirects=False).status_code == 404
