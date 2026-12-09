@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CineLoop 影聚｜跨平台影音搜尋與觀影社群</title>
+  <meta name="description" content="一個入口搜尋 Netflix、Disney+、HBO GO、friDay、KKTV 等平台，和好友一起追劇、共編片單。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <meta name="theme-color" content="#fff6e9">
+</head>
+<body>
+  <script>
+    // 深色模式：先套用上次的選擇（沒選過就跟系統），避免畫面閃一下
+    try {
+      const t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <header class="topbar">
+    <a class="logo" href="#/"><span class="logo-dot">▶</span>CineLoop <small>影聚</small></a>
+    <nav class="mainnav" id="mainnav">
+      <a href="#/" data-route="home">首頁</a>
+      <a href="#/search" data-route="search">搜尋</a>
+      <a href="#/feed" data-route="feed">動態牆</a>
+      <a href="#/lists" data-route="lists">片單</a>
+      <a href="#/save" data-route="save">省錢</a>
+      <a href="#/me" data-route="me">我的</a>
+      <a href="#/pro" data-route="pro" class="pro-link">Pro</a>
+    </nav>
+    <button id="theme-btn" class="theme-btn" aria-label="切換深色模式" title="切換深色模式">🌙</button>
+    <div id="userbox" class="userbox"></div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <footer class="footer">
+    CineLoop 影聚 · 片單為近期真實院線與串流作品，上架平台與場次請以各平台、戲院公告為準 · 付款為模擬金流。
+    <div id="tmdb-credit" class="tmdb-credit" hidden>
+      <a href="https://www.themoviedb.org/" target="_blank" rel="noopener" class="tmdb-logo" aria-label="TMDB">TMDB</a>
+      海報與劇照來自 TMDB。This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </div>
+  </footer>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <button class="modal-x" data-close aria-label="關閉">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
