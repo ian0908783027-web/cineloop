@@ -81,4 +81,8 @@ async def access_gate(request: Request, call_next):
             return HTMLResponse(GATE_HTML, status_code=403, headers={"X-Robots-Tag": "noindex, nofollow"})
     resp = await call_next(request)
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    p = request.url.path
+    if p == "/" or p.startswith("/static/") or p in ("/sw.js", "/manifest.webmanifest"):
+        # 網頁本體每次都先問伺服器有沒有新版（沒變就回 304，很快），更新後重新整理一次就看得到
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
