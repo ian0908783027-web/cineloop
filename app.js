@@ -1443,20 +1443,51 @@ function showQuizResult(r, answers) {
   };
 }
 
-/* 第一次來的訪客：邀請做測驗（只問一次，可以略過） */
+/* 每次打開網站都邀請做測驗（同一次瀏覽只問一次），除非使用者勾選「不要再顯示」 */
+function quizFlag(store, key, value) {
+  try {
+    const st = store === "local" ? localStorage : sessionStorage;
+    if (value === undefined) return st.getItem(key);
+    st.setItem(key, value);
+  } catch { return "1"; }   // 瀏覽器不允許儲存時，就不要一直跳出來
+}
+function pointToQuizButton() {
+  const cta = $(".quiz-cta");
+  if (!cta) return;
+  cta.scrollIntoView({ behavior: "smooth", block: "center" });
+  cta.classList.remove("flash");
+  void cta.offsetWidth;   // 重新觸發動畫
+  cta.classList.add("flash");
+}
 function maybeInviteQuiz() {
   if (!["", "#", "#/"].includes(location.hash) || !$("#modal").hidden) return;   // 只在首頁、而且沒有其他視窗時才邀請
-  let seen = false;
-  try { seen = !!localStorage.getItem("quizInvited"); localStorage.setItem("quizInvited", "1"); } catch { seen = true; }
-  if (seen || myPrefs()) return;
+  if (quizFlag("local", "quizNeverShow") || quizFlag("session", "quizShown")) return;
+  quizFlag("session", "quizShown", "1");
+  const done = !!myPrefs();
   openModal(`<div style="text-align:center">
     <div style="font-size:3rem">🍿</div>
-    <h2>不知道該訂哪個平台？</h2>
-    <p class="muted">花 30 秒選出你喜歡的類型，我們幫你找出最適合的串流平台，順便推薦幾部好片。</p>
+    <h2>${done ? "想換個口味嗎？" : "不知道該訂哪個平台？"}</h2>
+    <p class="muted">${done ? "重新選一次喜歡的類型，看看現在最適合你的串流平台。" : "花 30 秒選出你喜歡的類型，我們幫你找出最適合的串流平台，順便推薦幾部好片。"}</p>
     <div class="row" style="justify-content:center">
-      <a class="btn primary" href="#/quiz">開始測驗</a>
-      <button class="btn ghost" data-close>之後再說</button>
-    </div></div>`, true);
+      <a class="btn primary" href="#/quiz${done ? "?again=1" : ""}">${done ? "重新測驗" : "開始測驗"}</a>
+      <button class="btn ghost" id="quiz-later">之後再說</button>
+    </div>
+    <label class="small muted never-show"><input type="checkbox" id="quiz-never"> 不要再顯示</label>
+  </div>`, true);
+  const close = () => {
+    const never = $("#quiz-never").checked;
+    closeModal();
+    if (never) {
+      quizFlag("local", "quizNeverShow", "1");
+      toast("好的，不會再跳出來了。想做測驗時，首頁的「🎯 做 30 秒測驗」隨時都在 👇");
+      setTimeout(pointToQuizButton, 300);
+    }
+  };
+  $("#quiz-later").onclick = close;
+  // 按 × 或點背景關閉時，也要記住「不要再顯示」的勾選
+  $$("#modal [data-close]").forEach((el) => el.addEventListener("click", () => {
+    if ($("#quiz-never")?.checked) close();
+  }, { once: true }));
 }
 
 function loginWall(msg) {

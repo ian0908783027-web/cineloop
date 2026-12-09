@@ -342,6 +342,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .list-card, .badge:not(.locked), .btn.primary, .hero h1 .hl, .poster .mystatus, .ad-label, .tag:hover, .ref-code,
   .vote.on, .star-input .star.on) { color: var(--on-sticker); }
 [data-theme="dark"] .tagcloud .tag:nth-child(4n) { color: var(--ink); }
+[data-theme="dark"] .sticker .hype { background: #fff6e9; color: var(--on-sticker); border-color: var(--on-sticker); }
+[data-theme="dark"] :is(.sticker.s2, .sticker.s3) .what b { color: #1d3fd6; }
 [data-theme="dark"] .spoiler::after { color: var(--on-sticker); }
 [data-theme="dark"] .poster .kind { background: var(--bg); }
 [data-theme="dark"] .searchbar .btn.primary { background: var(--ink); color: var(--bg); }
@@ -429,6 +431,10 @@ a.avatar { text-decoration: none; }
 .quiz-cta { display: inline-block; margin-top: 18px; padding: 8px 16px; border: 2px dashed var(--ink); border-radius: 14px;
   font-weight: 700; background: var(--card); }
 .quiz-cta:hover { background: var(--sun); color: var(--on-sticker); }
+.never-show { display: inline-flex; gap: 6px; align-items: center; margin-top: 14px; cursor: pointer; }
+.quiz-cta.flash { opacity: 1; scale: 1; animation: cta-flash 1.4s ease 2; }   /* 蓋掉進場動畫，避免按鈕變透明 */
+@keyframes cta-flash { 0%, 100% { background: var(--card); transform: none; }
+  40% { background: var(--sun); color: var(--on-sticker); transform: scale(1.06); box-shadow: var(--shadow); } }
 .quiz-best { margin-top: 10px; border-left: 12px solid var(--pc); }
 .quiz-best h1 { font-size: clamp(2rem, 6vw, 3rem); }
 .match { font-family: var(--display); font-weight: 800; font-size: 1.1rem; background: var(--sun); color: var(--on-sticker);
