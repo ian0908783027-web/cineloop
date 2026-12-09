@@ -68,14 +68,26 @@ def split_season(name: str) -> tuple[str, int | None]:
 
 
 def _pick(results: list[dict], year: int | None, date_key: str) -> dict | None:
+    """挑最像的那一筆：年份相符優先，同樣條件下有海報的優先。"""
     if not results:
         return None
-    if year:
+    def year_ok(r):
+        d = r.get(date_key) or ""
+        return bool(year and d[:4].isdigit() and abs(int(d[:4]) - year) <= 1)
+    for cond in (lambda r: year_ok(r) and r.get("poster_path"), year_ok):
         for r in results:
-            d = r.get(date_key) or ""
-            if d[:4].isdigit() and abs(int(d[:4]) - year) <= 1:
+            if cond(r):
                 return r
-    return results[0]
+    return results[0]   # 年份都對不上時，和之前一樣取最相關的第一筆
+
+
+def _any_image(kind: str, tid: int, field: str) -> str | None:
+    """中文沒有海報／劇照時，改抓英文或原版（無文字）的圖片。"""
+    imgs = _get(f"/{kind}/{tid}/images", include_image_language="zh,en,null")
+    key = "posters" if field == "poster" else "backdrops"
+    items = imgs.get(key) or []
+    items.sort(key=lambda i: ({"zh": 0, "en": 1}.get(i.get("iso_639_1"), 2), -(i.get("vote_average") or 0)))
+    return items[0]["file_path"] if items else None
 
 
 def _trailer(kind: str, tid: int) -> str | None:
@@ -101,13 +113,21 @@ def lookup(title: dict) -> dict:
         if not q:
             continue
         res = _get(f"/search/{kind}", query=q, language="zh-TW", include_adult="false").get("results", [])
-        hit = _pick(res, year, date_key)
-        if hit:
+        found = _pick(res, year, date_key)
+        if found and (not hit or found.get("poster_path")):
+            hit = found          # 用原名找到、但沒海報時，再用中文片名找找看有沒有更好的
+        if hit and hit.get("poster_path"):
             break
     if not hit:
         return {}
 
     poster, backdrop = hit.get("poster_path"), hit.get("backdrop_path")
+    if not poster or not backdrop:
+        try:
+            poster = poster or _any_image(kind, hit["id"], "poster")
+            backdrop = backdrop or _any_image(kind, hit["id"], "backdrop")
+        except urllib.error.HTTPError:
+            pass
     if is_tv and season:   # 影集優先用該季的海報
         try:
             sp = _get(f"/tv/{hit['id']}/season/{season}", language="zh-TW").get("poster_path")
@@ -121,7 +141,11 @@ def lookup(title: dict) -> dict:
     return {"tmdb_id": hit["id"], "poster": poster, "backdrop": backdrop, "trailer": trailer}
 
 
-def sync(refresh_all: bool = False, log=print) -> int:
+def _log(msg: str) -> None:
+    print(msg, flush=True)   # flush：背景執行緒的訊息才會馬上出現在 Render 的 Logs
+
+
+def sync(refresh_all: bool = False, log=_log) -> int:
     """把片庫裡的作品對應到 TMDB，回傳成功找到圖片的數量。"""
     if not enabled():
         return 0
@@ -153,12 +177,13 @@ def sync(refresh_all: bool = False, log=print) -> int:
 
 def sync_in_background() -> None:
     if not enabled():
-        print("[TMDB] 未設定 TMDB_API_KEY，使用設計款海報")
+        _log("[TMDB] 未設定 TMDB_API_KEY，使用設計款海報")
         return
 
     def run():
+        _log("[TMDB] 開始在背景抓取海報…")
         n = sync()
-        print(f"[TMDB] 圖片同步完成，新增 {n} 張海報")
+        print(f"[TMDB] 圖片同步完成，新增 {n} 張海報", flush=True)
 
     threading.Thread(target=run, name="tmdb-sync", daemon=True).start()
 
